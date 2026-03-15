@@ -95,16 +95,6 @@ SmartSpendAI/
 │   │   └── AndroidManifest.xml  # App Manifest & Permissions
 ├── build.gradle.kts             # Project-level build script
 └── README.md                    # Documentation
-```
-
----
-
-## 📲 Sharing with Friends (Direct APK)
-
-1. In Android Studio, go to **Build** > **Build Bundle(s) / APK(s)** > **Build APK(s)**.
-2. Once finished, click **Locate** in the popup to find the `app-debug.apk`.
-3. Send this file to your friends via WhatsApp, Telegram, or Drive.
-4. Note: Friends will need to allow "Installation from Unknown Sources" on their phones to install it.
 
 ---
 
