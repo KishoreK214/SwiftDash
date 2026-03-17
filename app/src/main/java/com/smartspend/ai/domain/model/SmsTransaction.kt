@@ -10,5 +10,6 @@ data class SmsTransaction(
     val type: TransactionType = TransactionType.UNKNOWN,
     val date: Date = Date(),
     val rawSms: String = "",
-    val bank: String = ""
+    val bank: String = "",
+    val paymentMethod: PaymentMethod = PaymentMethod.OTHER
 )

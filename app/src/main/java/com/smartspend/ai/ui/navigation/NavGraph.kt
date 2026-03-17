@@ -26,10 +26,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.smartspend.ai.ui.screens.analytics.AnalyticsScreen
 import com.smartspend.ai.ui.screens.auth.ForgotPasswordScreen
 import com.smartspend.ai.ui.screens.auth.LoginScreen
@@ -43,6 +45,7 @@ import com.smartspend.ai.ui.screens.profile.ProfileScreen
 import com.smartspend.ai.ui.screens.profile.PrivacyPolicyScreen
 import com.smartspend.ai.ui.screens.transactions.TransactionsScreen
 import com.smartspend.ai.viewmodel.AuthViewModel
+import com.smartspend.ai.viewmodel.ExpenseViewModel
 
 sealed class Screen(val route: String, val title: String = "", val icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     object Onboarding : Screen("onboarding")
@@ -74,8 +77,8 @@ fun SmartSpendNavHost(navController: NavHostController = rememberNavController()
     val currentDestination = navBackStackEntry?.destination
     
     val showBottomBar = currentDestination?.route in BottomNavItems.map { it.route } || 
-                         currentDestination?.route == Screen.Transactions.route ||
-                         currentDestination?.route == Screen.AddExpense.route
+                         currentDestination?.route?.startsWith(Screen.Transactions.route) == true ||
+                         currentDestination?.route?.startsWith(Screen.AddExpense.route) == true
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -203,8 +206,26 @@ fun SmartSpendNavHost(navController: NavHostController = rememberNavController()
                     onNavigateToProfile = { navController.navigate(Screen.Profile.route) }
                 )
             }
-            composable(Screen.AddExpense.route) {
-                AddExpenseScreen(onNavigateBack = { navController.popBackStack() })
+            composable(
+                route = "${Screen.AddExpense.route}?expenseId={expenseId}",
+                arguments = listOf(
+                    navArgument("expenseId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { backStackEntry ->
+                val expenseId = backStackEntry.arguments?.getString("expenseId")
+                val expenseViewModel: ExpenseViewModel = hiltViewModel()
+                val expenseToEdit = if (expenseId != null) {
+                    expenseViewModel.expenses.collectAsState().value.find { it.id == expenseId }
+                } else null
+                
+                AddExpenseScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    expenseToEdit = expenseToEdit
+                )
             }
             composable(Screen.Analytics.route) {
                 AnalyticsScreen(onNavigateBack = { navController.popBackStack() })
@@ -216,7 +237,12 @@ fun SmartSpendNavHost(navController: NavHostController = rememberNavController()
                 AIInsightsScreen(onNavigateBack = { navController.popBackStack() })
             }
             composable(Screen.Transactions.route) {
-                TransactionsScreen(onNavigateBack = { navController.popBackStack() }, onEditExpense = {})
+                TransactionsScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onEditExpense = { expense ->
+                        navController.navigate("${Screen.AddExpense.route}?expenseId=${expense.id}")
+                    }
+                )
             }
             composable(Screen.Profile.route) {
                 ProfileScreen(

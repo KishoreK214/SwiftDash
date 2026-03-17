@@ -34,5 +34,6 @@ class ExpenseViewModel @Inject constructor(private val repo: ExpenseRepository) 
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     fun addExpense(expense: Expense) = viewModelScope.launch { repo.addExpense(expense) }
+    fun updateExpense(expense: Expense) = viewModelScope.launch { repo.addExpense(expense) } // repo uses REPLACE onConflict
     fun deleteExpense(expense: Expense) = viewModelScope.launch { repo.deleteExpense(expense) }
 }

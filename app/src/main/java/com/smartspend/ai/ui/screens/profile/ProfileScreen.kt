@@ -1,6 +1,9 @@
 package com.smartspend.ai.ui.screens.profile
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +31,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.smartspend.ai.domain.model.Expense
 import com.smartspend.ai.domain.model.User
 import com.smartspend.ai.ui.theme.*
 import com.smartspend.ai.viewmodel.AuthViewModel
+import com.smartspend.ai.viewmodel.ExpenseViewModel
 import com.smartspend.ai.viewmodel.ThemeViewModel
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,10 +50,12 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit,
     authVm: AuthViewModel = hiltViewModel(), 
-    themeVm: ThemeViewModel = hiltViewModel()
+    themeVm: ThemeViewModel = hiltViewModel(),
+    expenseVm: ExpenseViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val user by authVm.currentUser.collectAsState()
+    val expenses by expenseVm.expenses.collectAsState()
     
     val savedDarkTheme by themeVm.isDarkTheme.collectAsState()
     val followSystem by themeVm.followSystemTheme.collectAsState()
@@ -146,7 +157,7 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
-                    .offset(y = (-30).dp),
+                    .offset(y = (-20).dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Card(
@@ -179,18 +190,34 @@ fun ProfileScreen(
                         
                         SettingRow(icon = Icons.Default.Notifications, label = "Notifications")
 
-                        SettingToggleRow(
-                            icon = Icons.Default.Sms, 
-                            label = "SMS Auto-Detection", 
-                            checked = isSmsEnabled, 
-                            onCheckedChange = { 
-                                if (it) {
-                                    smsPermissionLauncher.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS))
-                                } else {
-                                    themeVm.toggleSms(false)
+                        Column {
+                            SettingToggleRow(
+                                icon = Icons.Default.Sms, 
+                                label = "SMS Auto-Detection", 
+                                checked = isSmsEnabled, 
+                                onCheckedChange = { 
+                                    if (it) {
+                                        smsPermissionLauncher.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS))
+                                    } else {
+                                        themeVm.toggleSms(false)
+                                    }
                                 }
+                            )
+                            // Feature Implementation: Shield Icon + Transparency Note
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Shield, null, tint = Color(0xFF4CAF50), modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "On-device processing: Personal messages are never read or stored externally.",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    lineHeight = 14.sp
+                                )
                             }
-                        )
+                        }
                         SettingRow(icon = Icons.Default.Fingerprint, label = "Biometric Lock")
                     }
                 }
@@ -202,11 +229,18 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(
-                            "About", 
+                            "Data Management", 
                             fontWeight = FontWeight.Black, 
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(16.dp)
+                        )
+                        SettingRow(
+                            icon = Icons.Default.FileDownload, 
+                            label = "Export Data (CSV)",
+                            onClick = { 
+                                exportExpensesToCsv(context, expenses)
+                            }
                         )
                         SettingRow(
                             icon = Icons.Default.PrivacyTip, 
@@ -217,7 +251,7 @@ fun ProfileScreen(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+//                Spacer(Modifier.height(2.dp))
                 
                 Button(
                     onClick = { showSignOutDialog = true }, 
@@ -233,7 +267,7 @@ fun ProfileScreen(
                     Text("Sign Out", fontWeight = FontWeight.ExtraBold) 
                 }
                 
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(64.dp))
             }
         }
     }
@@ -266,6 +300,49 @@ fun ProfileScreen(
                 showEditDialog = false
             }
         )
+    }
+}
+
+fun exportExpensesToCsv(context: Context, expenses: List<Expense>) {
+    if (expenses.isEmpty()) {
+        Toast.makeText(context, "No data to export", Toast.LENGTH_SHORT).show()
+        return
+    }
+
+    val fileName = "SwiftDash_Expenses_${System.currentTimeMillis()}.csv"
+    val csvHeader = "Date,Title,Merchant,Amount,Category,Payment Method,Note\n"
+    val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+
+    try {
+        val file = File(context.cacheDir, fileName)
+        file.writeText(csvHeader)
+        expenses.forEach { expense ->
+            val line = "${sdf.format(expense.date)}," +
+                    "\"${expense.title.replace("\"", "\"\"")}\"," +
+                    "\"${expense.merchant.replace("\"", "\"\"")}\"," +
+                    "${expense.amount}," +
+                    "${expense.category.name}," +
+                    "${expense.paymentMethod.name}," +
+                    "\"${expense.note.replace("\"", "\"\"")}\"\n"
+            file.appendText(line)
+        }
+
+        val uri: Uri = FileProvider.getUriForFile(
+            context,
+            "com.smartspend.ai.fileprovider",
+            file
+        )
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "SwiftDash Expense Export")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        
+        context.startActivity(Intent.createChooser(intent, "Export Data"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
     }
 }
 

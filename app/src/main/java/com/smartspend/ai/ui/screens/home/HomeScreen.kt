@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,10 +40,12 @@ import com.smartspend.ai.domain.model.Expense
 import com.smartspend.ai.ui.theme.*
 import com.smartspend.ai.util.CurrencyFormatter
 import com.smartspend.ai.viewmodel.AuthViewModel
+import com.smartspend.ai.viewmodel.BudgetViewModel
 import com.smartspend.ai.viewmodel.ExpenseViewModel
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -53,12 +57,17 @@ fun HomeScreen(
     onNavigateToTransactions: () -> Unit,
     onNavigateToProfile: () -> Unit,
     vm: ExpenseViewModel = hiltViewModel(),
-    authVm: AuthViewModel = hiltViewModel()
+    authVm: AuthViewModel = hiltViewModel(),
+    budgetVm: BudgetViewModel = hiltViewModel()
 ) {
     val expenses by vm.expenses.collectAsState()
     val todayTotal by vm.todayTotal.collectAsState()
     val monthTotal by vm.monthTotal.collectAsState()
     val user by authVm.currentUser.collectAsState()
+    val totalBudget by budgetVm.totalMonthlyBudget.collectAsState()
+
+    var selectedDayTransactions by remember { mutableStateOf<List<Expense>?>(null) }
+    var selectedDayLabel by remember { mutableStateOf("") }
 
     val infiniteTransition = rememberInfiniteTransition(label = "fab_bounce")
     val fabScale by infiniteTransition.animateFloat(
@@ -138,12 +147,43 @@ fun HomeScreen(
                             fontSize = 40.sp, 
                             fontWeight = FontWeight.Black
                         )
-                        Text(
-                            "Total spent so far this month", 
-                            color = Color.White.copy(0.7f), 
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
+                        
+                        if (totalBudget > 0) {
+                            val progress = (monthTotal / totalBudget).toFloat().coerceIn(0f, 1f)
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    color = Color.White,
+                                    trackColor = Color.White.copy(alpha = 0.3f),
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                
+                                val remainingBudget = (totalBudget - monthTotal).coerceAtLeast(0.0)
+                                val calendar = Calendar.getInstance()
+                                val daysInMonth = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val currentDay = calendar.get(Calendar.DAY_OF_MONTH)
+                                val daysRemaining = (daysInMonth - currentDay + 1).coerceAtLeast(1)
+                                val dailySafeSpend = remainingBudget / daysRemaining
+                                
+                                Text(
+                                    text = "Daily safe spend: ${CurrencyFormatter.format(dailySafeSpend)} to stay on track",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            Text(
+                                "Total spent so far this month", 
+                                color = Color.White.copy(0.7f), 
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -169,7 +209,42 @@ fun HomeScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
-                        ExpenseBarGraph(expenses = expenses, modifier = Modifier.fillMaxWidth().height(220.dp).padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp))
+                        ExpenseBarGraph(
+                            expenses = expenses, 
+                            modifier = Modifier.fillMaxWidth().height(220.dp).padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+                            onDaySelected = { date, label ->
+                                val cal = Calendar.getInstance().apply { time = date }
+                                val day = cal.get(Calendar.DAY_OF_YEAR)
+                                val year = cal.get(Calendar.YEAR)
+                                
+                                selectedDayTransactions = expenses.filter {
+                                    val eCal = Calendar.getInstance().apply { time = it.date }
+                                    eCal.get(Calendar.DAY_OF_YEAR) == day && eCal.get(Calendar.YEAR) == year
+                                }
+                                selectedDayLabel = label
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Feature 3: Interactive Trends mini-list
+            if (selectedDayTransactions != null) {
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text("Expenses on $selectedDayLabel", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                            IconButton(onClick = { selectedDayTransactions = null }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (selectedDayTransactions!!.isEmpty()) {
+                            Text("No expenses logged for this day", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            selectedDayTransactions!!.forEach { expense ->
+                                TransactionMiniItem(expense)
+                            }
+                        }
                     }
                 }
             }
@@ -230,7 +305,11 @@ fun HomeScreen(
 }
 
 @Composable
-fun ExpenseBarGraph(expenses: List<Expense>, modifier: Modifier = Modifier) {
+fun ExpenseBarGraph(
+    expenses: List<Expense>, 
+    modifier: Modifier = Modifier,
+    onDaySelected: (Date, String) -> Unit = { _, _ -> }
+) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -265,9 +344,27 @@ fun ExpenseBarGraph(expenses: List<Expense>, modifier: Modifier = Modifier) {
         }
     }
 
+    val last7Dates = remember(expenses) {
+        (0..6).reversed().map {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, -it)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cal.time
+        }
+    }
+
     val maxAmount = remember(graphData) { (graphData.maxOfOrNull { it.second } ?: 1.0).coerceAtLeast(1.0) }
 
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.pointerInput(Unit) {
+        detectTapGestures { offset ->
+            val barSpacing = size.width / graphData.size
+            val index = (offset.x / barSpacing).toInt().coerceIn(0, graphData.size - 1)
+            onDaySelected(last7Dates[index], graphData[index].first)
+        }
+    }) {
         val canvasWidth = size.width
         val canvasHeight = size.height - 40.dp.toPx()
         val barCount = graphData.size
@@ -333,6 +430,42 @@ fun ExpenseBarGraph(expenses: List<Expense>, modifier: Modifier = Modifier) {
                 )
             }
         }
+    }
+}
+
+@Composable
+fun TransactionMiniItem(expense: Expense) {
+    val style = expense.category.getStyle()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(style.color.copy(0.1f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = style.emoji, fontSize = 16.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = expense.title.ifEmpty { expense.merchant.ifEmpty { expense.category.name } },
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = "-${CurrencyFormatter.format(expense.amount)}",
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }
 

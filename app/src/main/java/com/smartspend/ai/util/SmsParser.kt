@@ -3,11 +3,11 @@ package com.smartspend.ai.util
 import com.smartspend.ai.domain.model.ExpenseCategory
 import com.smartspend.ai.domain.model.SmsTransaction
 import com.smartspend.ai.domain.model.TransactionType
+import com.smartspend.ai.domain.model.PaymentMethod
 import java.util.Date
 
 object SmsParser {
 
-    // Helper extension — no need to repeat .any { m.contains(it) } everywhere
     private fun String.matchesAny(vararg keywords: String) = keywords.any { this.contains(it) }
 
     fun getCategory(merchant: String): ExpenseCategory {
@@ -88,13 +88,13 @@ object SmsParser {
     fun parse(smsBody: String, sender: String? = ""): SmsTransaction? {
         val body = smsBody.lowercase()
 
-        // Must look like a bank/payment SMS
         if (!looksLikeTransactionSms(body)) return null
 
         val amount = extractAmount(smsBody) ?: return null
         val type = detectTransactionType(body)
         val merchant = extractMerchant(smsBody)
         val bank = extractBank(sender ?: "", body)
+        val paymentMethod = detectPaymentMethod(body)
 
         return SmsTransaction(
             amount = amount,
@@ -102,7 +102,8 @@ object SmsParser {
             type = type,
             date = Date(),
             rawSms = smsBody,
-            bank = bank
+            bank = bank,
+            paymentMethod = paymentMethod
         )
     }
 
@@ -117,7 +118,6 @@ object SmsParser {
     }
 
     private fun extractAmount(sms: String): Double? {
-        // Patterns: Rs.1,234.56 | INR 1234 | ₹1,234 | Rs 500.00
         val patterns = listOf(
             Regex("""(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)""", RegexOption.IGNORE_CASE),
             Regex("""([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:rs\.?|inr|₹)""", RegexOption.IGNORE_CASE)
@@ -150,12 +150,22 @@ object SmsParser {
     }
 
     private fun extractMerchant(sms: String): String {
-        // Try "at <merchant>", "to <merchant>", "towards <merchant>"
+        // High priority: UPI structure (Axis/HDFC format)
+        val upiPattern = Regex("""UPI/(?:P2M|P2A)/[0-9]+/([^/|\s]+)""", RegexOption.IGNORE_CASE)
+        val upiMatch = upiPattern.find(sms)
+        if (upiMatch != null) {
+            val name = upiMatch.groupValues[1].trim()
+            if (name.length >= 3) return name
+        }
+
+        // Specific merchant extraction patterns
         val patterns = listOf(
-            Regex("""(?:at|to|towards|for)\s+([A-Za-z0-9\s&'-]{3,30})""", RegexOption.IGNORE_CASE),
+            Regex("""(?:paid\s+to|sent\s+to|towards)\s+([A-Za-z0-9\s&'-]{3,30})""", RegexOption.IGNORE_CASE),
+            Regex("""at\s+([A-Za-z0-9\s&'-]{3,30})""", RegexOption.IGNORE_CASE),
             Regex("""VPA\s+([A-Za-z0-9@._-]+)""", RegexOption.IGNORE_CASE),
             Regex("""UPI[-/\s]+([A-Za-z0-9@._-]+)""", RegexOption.IGNORE_CASE)
         )
+
         for (pattern in patterns) {
             val match = pattern.find(sms)
             if (match != null) {
@@ -184,6 +194,15 @@ object SmsParser {
             s.contains("PHONEPE") || body.contains("phonepe") -> "PhonePe"
             s.contains("AMAZON") || body.contains("amazon pay") -> "Amazon Pay"
             else -> "Unknown"
+        }
+    }
+
+    private fun detectPaymentMethod(body: String): PaymentMethod {
+        return when {
+            body.contains("upi") || body.contains("vpa") -> PaymentMethod.UPI
+            body.contains("card") || body.contains("ending in") || body.contains("spent on") -> PaymentMethod.CARD
+            body.contains("net banking") || body.contains("neft") || body.contains("imps") -> PaymentMethod.NET_BANKING
+            else -> PaymentMethod.OTHER
         }
     }
 }

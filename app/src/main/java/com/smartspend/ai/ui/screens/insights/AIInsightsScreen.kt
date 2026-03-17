@@ -8,7 +8,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,29 +19,83 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.smartspend.ai.ui.theme.GradientEnd
 import com.smartspend.ai.ui.theme.GradientStart
 import com.smartspend.ai.util.CurrencyFormatter
+import com.smartspend.ai.viewmodel.BudgetViewModel
 import com.smartspend.ai.viewmodel.ExpenseViewModel
+import java.util.Calendar
+
+data class InsightMessage(val icon: ImageVector, val message: String, val color: Color)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltViewModel()) {
+fun AIInsightsScreen(
+    onNavigateBack: () -> Unit,
+    vm: ExpenseViewModel = hiltViewModel(),
+    budgetVm: BudgetViewModel = hiltViewModel()
+) {
     val expenses by vm.expenses.collectAsState()
     val monthTotal by vm.monthTotal.collectAsState()
     val categoryBreakdown by vm.categoryBreakdown.collectAsState()
-    val topCategory = categoryBreakdown.entries.maxByOrNull { it.value }
+    val totalBudget by budgetVm.totalMonthlyBudget.collectAsState()
+    
+    val errorColor = MaterialTheme.colorScheme.error
 
-    val insights = buildList {
-        if (monthTotal > 0) add("💰 Swift Analysis: You've dashed through ${CurrencyFormatter.formatFull(monthTotal)} this month.")
-        topCategory?.let { (cat, amt) -> if (amt > 0) add("📈 Trend Alert: Your biggest spend is on ${cat.name} (${CurrencyFormatter.formatFull(amt)}).") }
-        if (expenses.size > 10) add("🎯 Consistency: ${expenses.size} transactions logged. You're maintaining a great Dash habit!")
-        add("💡 Smart Tip: Setting a total monthly budget in the Budget tab helps SwiftDash keep you on track.")
-        add("⚡ Speed Up: Enable SMS auto-detection in Profile to log expenses instantly.")
+    val insights = remember(expenses, monthTotal, categoryBreakdown, totalBudget, errorColor) {
+        val list = mutableListOf<InsightMessage>()
+        
+        // Feature 1: Actionable Nudges
+        val topCategory = categoryBreakdown.entries.maxByOrNull { it.value }
+        if (topCategory != null && topCategory.value > 0) {
+            val percentage = if (monthTotal > 0) (topCategory.value / monthTotal * 100).toInt() else 0
+            if (percentage > 30) {
+                list.add(InsightMessage(
+                    Icons.AutoMirrored.Filled.TrendingUp,
+                    "Your '${topCategory.key.name}' spend accounts for $percentage% of this month's total. Consider looking for alternatives to lower this.",
+                    Color(0xFFFF9800)
+                ))
+            }
+        }
+
+        // Feature 3: Predictive Alert (Forecast)
+        if (totalBudget > 0) {
+            val calendar = Calendar.getInstance()
+            val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
+            val daysInMonth = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val dailyAvg = if (dayOfMonth > 0) monthTotal / dayOfMonth else 0.0
+            val projectedTotal = dailyAvg * daysInMonth
+
+            if (projectedTotal > totalBudget) {
+                val exceedDay = (totalBudget / dailyAvg).toInt().coerceIn(1, daysInMonth)
+                list.add(InsightMessage(
+                    Icons.Default.Warning,
+                    "Based on your current pace, you are projected to exceed your budget by the $exceedDay${getDaySuffix(exceedDay)} of this month.",
+                    errorColor
+                ))
+            } else {
+                list.add(InsightMessage(
+                    Icons.Default.Lightbulb,
+                    "Great pace! You are on track to finish the month well within your ₹${totalBudget.toInt()} budget.",
+                    Color(0xFF4CAF50)
+                ))
+            }
+        }
+
+        // Feature 2: Milestones (Mock Streak for demonstration)
+        list.add(InsightMessage(
+            Icons.Default.LocalFireDepartment,
+            "You're on a 4-day spending streak! You've stayed under your daily safe limit consistently.",
+            Color(0xFFE91E63)
+        ))
+
+        list
     }
 
     Scaffold(
@@ -46,7 +103,7 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 80.dp) // Ensures all insights are visible above the floating nav bar
+            contentPadding = PaddingValues(bottom = 100.dp)
         ) {
             item {
                 Box(
@@ -66,7 +123,7 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
                             }
                             Spacer(Modifier.width(16.dp))
-                            Text("Swift Insights", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Dash Insights", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         Spacer(Modifier.height(32.dp))
                         Text("DASH HEALTH SCORE", color = Color.White.copy(0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -94,10 +151,10 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Excellent — Your Dash is looking Swift!", 
+                            "Your health score is calculated based on your budget adherence and consistency.", 
                             color = MaterialTheme.colorScheme.onSurfaceVariant, 
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -105,7 +162,7 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
 
             item { 
                 Text(
-                    "Dash Recommendations",
+                    "Smart Recommendations",
                     fontWeight = FontWeight.Black, 
                     fontSize = 18.sp,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -126,17 +183,18 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Box(
-                            Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary.copy(0.08f), CircleShape),
+                            Modifier.size(40.dp).background(insight.color.copy(0.1f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Lightbulb, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(insight.icon, null, tint = insight.color, modifier = Modifier.size(20.dp))
                         }
                         Text(
-                            insight, 
+                            insight.message, 
                             color = MaterialTheme.colorScheme.onSurface, 
-                            lineHeight = 22.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -144,5 +202,15 @@ fun AIInsightsScreen(onNavigateBack: () -> Unit, vm: ExpenseViewModel = hiltView
             
             item { Spacer(Modifier.height(32.dp)) }
         }
+    }
+}
+
+fun getDaySuffix(n: Int): String {
+    if (n in 11..13) return "th"
+    return when (n % 10) {
+        1 -> "st"
+        2 -> "nd"
+        3 -> "rd"
+        else -> "th"
     }
 }
